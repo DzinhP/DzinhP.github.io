@@ -50,3 +50,7 @@ The archive uses static HTML, so every post remains visible without JavaScript. 
 In the repository's **Settings → Pages**, choose **Deploy from a branch**, select the branch containing this site, and use **/ (root)** as the folder. Save to publish through GitHub Pages. This repository does not require GitHub Actions or a package install.
 
 The empty `.nojekyll` file keeps the site as plain static files. The previous site's history is preserved at `origin/main` commit `35486a2` (the starting point of this rebuild).
+
+## Firmwatch entrance
+
+`/firmwatch/` links to the separately hosted, owner-private Firmwatch application. Password verification runs on the app server; this static repository contains no password or password hash. Visitors sign in to the permitted account and enter their workspace password. The homepage footer links to this entrance.
