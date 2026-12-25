@@ -37,3 +37,6 @@
 .writing-extras a:hover{color:#9b452e;border-color:currentColor}
 @media(max-width:1000px){.basecamp-links{grid-template-columns:1fr 1fr}.basecamp-links>a:nth-child(2){border-right:0}.basecamp-links>a:nth-child(-n+2){border-bottom:1px solid var(--line)}}
 @media(max-width:600px){.basecamp-main{padding-block:30px 50px}.basecamp-intro{padding-bottom:33px}.basecamp-intro h1{font-size:clamp(54px,14vw,74px);letter-spacing:-3px}.basecamp-intro h1 em{letter-spacing:-2.5px}.basecamp-intro>p:last-child{font-size:14px;margin-top:21px}.basecamp-breadcrumb{margin-bottom:20px}.basecamp-links{margin-block:10px 28px}.basecamp-links>a{padding:19px 12px;gap:8px}.basecamp-link-mark{width:27px;font-size:23px}.basecamp-links strong{font-size:13px}.basecamp-links small{font-size:10px}.explore-grid{grid-template-columns:1fr;padding-block:25px;gap:16px}.explore-card{min-height:280px;padding:26px}.explore-card h2{font-size:35px;padding-top:52px}.explore-card .card-arrow{top:22px;right:22px}.explore-signoff{align-items:start;flex-direction:column;gap:14px}}
+
+.explore-card-zetagrind{grid-column:1/-1;min-height:230px}
+.explore-card-zetagrind h2{padding-top:30px}
