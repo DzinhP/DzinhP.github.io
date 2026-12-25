@@ -1,7 +1,7 @@
 import {
   OPERATIONS, OP_IDS, DEFAULT_SETTINGS, BAND_NAMES, activeOps, settingsError, presetKey,
   createRoundGenerator, historicalAttempts, roundPace, stats, evidence, patternKey, factLabel,
-  problemFromRanges, isOldDefault, operationBounds, displayedBounds, reverseSource, performanceMetrics
+  problemFromRanges, isOldDefault, operationBounds, recordedRoundSettings, displayedBounds, reverseSource, performanceMetrics
 } from './trainer.js';
 import { loadRounds, saveRound, loadSettings, saveSettings } from './storage.js';
 
@@ -176,6 +176,7 @@ function operationsMarkup() {
         <span>${source} problems in reverse</span>
       </label>
       ${bounds.enabled && (bounds.reverse || op === 'div') ? `<p class="range-meaning" data-displayed-range="${op}"></p>` : ''}
+      ${bounds.enabled && bounds.reverse && op === 'div' ? '<p class="range-meaning">The first factor is the divisor. The second factor is the answer.</p>' : ''}
     </div>` : '';
     return `<div class="operation-row ${rangeEnabled ? '' : 'inactive'}">
       <label class="operation-toggle">
@@ -442,7 +443,7 @@ async function finishRound() {
   stopSession();
   const round = {
     id: crypto.randomUUID(), startedAt, endedAt: startedAt + settings.duration * 1000,
-    settings, mode, presetName, attempts, stages: generator.stages, focus: generator.focus
+    settings, mode, presetName, attempts, divisionUsesFirstFactor: true, stages: generator.stages, focus: generator.focus
   };
   if (mode === 'adaptive') {
     const next = createRoundGenerator(settings, mode, [...rounds, round]);
@@ -569,13 +570,17 @@ function refreshAttemptReview() {
   if (round && panel) panel.innerHTML = attemptReview(round);
 }
 
+function roundPresetKey(round) {
+  return presetKey(recordedRoundSettings(round));
+}
+
 function renderResult(round) {
   const record = performanceMetrics([round]);
   const fromSession = sessionRounds.has(round.id);
   const adaptive = round.mode === 'adaptive';
   const focus = round.nextFocus || round.focus || [];
   const matching = rounds.filter(item => item.mode === round.mode && item.endedAt <= round.endedAt &&
-    presetKey(item.settings) === presetKey(round.settings)).sort((a, b) => a.endedAt - b.endedAt);
+    roundPresetKey(item) === roundPresetKey(round)).sort((a, b) => a.endedAt - b.endedAt);
   const best = matching.length ? Math.max(...matching.map(roundPace)) : 0;
   const previous = matching.filter(item => item.id !== round.id).at(-1);
   const change = previous ? roundPace(round) - roundPace(previous) : null;
@@ -608,7 +613,7 @@ function renderResult(round) {
       </section>
     </div>` : ''}
     ${exerciseInsight(round, matching)}
-    ${roundRanges(round.settings)}
+    ${roundRanges(recordedRoundSettings(round))}
     <section class="panel analytics-panel" id="attempt-review">${attemptReview(round)}</section>
     <a href="#practice" class="text-link back-link"><span aria-hidden="true">←</span> Change round settings</a>`;
 }
@@ -860,15 +865,15 @@ function renderAnalytics() {
   const byTime = [...rounds].sort((a, b) => a.endedAt - b.endedAt);
   const modeRounds = byTime.filter(round => round.mode === filters.mode);
   const groups = new Map();
-  for (const round of modeRounds) groups.set(presetKey(round.settings), round);
+  for (const round of modeRounds) groups.set(roundPresetKey(round), round);
   if (!groups.has(filters.preset)) {
-    filters.preset = modeRounds.length ? presetKey(modeRounds.at(-1).settings) : '';
+    filters.preset = modeRounds.length ? roundPresetKey(modeRounds.at(-1)) : '';
   }
-  const selected = modeRounds.filter(round => presetKey(round.settings) === filters.preset);
+  const selected = modeRounds.filter(round => roundPresetKey(round) === filters.preset);
   const allAttempts = historicalAttempts(selected);
   const record = stats(allAttempts);
   const latest = selected.at(-1);
-  const currentPlan = latest?.mode === 'adaptive'
+  const currentPlan = latest?.mode === 'adaptive' && roundPresetKey(latest) === presetKey(latest.settings)
     ? createRoundGenerator(latest.settings, 'adaptive', rounds).stages : null;
   main.innerHTML = `<header class="page-heading heading-actions">
     <div><h1>Training analytics<span>.</span></h1><p>Track your pace and see which problems need more practice.</p></div>
@@ -900,8 +905,8 @@ function renderAnalytics() {
   ${trendChart(selected)}
   <div class="analysis-columns">${comparePeriods(selected)}${practicePriorities(allAttempts)}</div>
   ${filters.mode === 'adaptive' ? `
-    <section class="panel analytics-panel"><div class="section-heading"><h2>Adaptive readiness</h2></div>
-      ${stageList(latest, currentPlan)}${adaptiveHelp()}
+    <section class="panel analytics-panel"><div class="section-heading"><h2>${currentPlan ? 'Adaptive readiness' : 'Readiness after last round'}</h2></div>
+      ${stageList(latest, currentPlan || undefined)}${adaptiveHelp()}
     </section>${difficultyHistory(selected)}` : ''}
   <section class="panel analytics-panel"><div class="section-heading"><h2>Operation breakdown</h2></div>${operationBreakdown(allAttempts)}</section>
   <section class="panel analytics-panel" id="heatmap-panel">${heatmapMarkup(allAttempts)}</section>
@@ -915,9 +920,10 @@ function renderAnalytics() {
 }
 
 function analyticsGroupLabel(round) {
-  const { duration } = round.settings;
-  const ranges = activeOps(round.settings).map(op => {
-    const { left, right, reverse } = operationBounds(round.settings, op);
+  const settings = recordedRoundSettings(round);
+  const { duration } = settings;
+  const ranges = activeOps(settings).map(op => {
+    const { left, right, reverse } = operationBounds(settings, op);
     const format = bounds => bounds[0] === bounds[1] ? bounds[0] : bounds.join('–');
     return `${OPERATIONS[op].symbol}${op === 'sub' && reverse ? ' reversed' : ''} ${format(left)}/${format(right)}`;
   }).join(' · ');
@@ -932,7 +938,7 @@ function resetHeatmap() {
 
 function updateHeatmap() {
   const selected = rounds.filter(round =>
-    round.mode === filters.mode && presetKey(round.settings) === filters.preset);
+    round.mode === filters.mode && roundPresetKey(round) === filters.preset);
   document.querySelector('#heatmap-panel').innerHTML = heatmapMarkup(historicalAttempts(selected));
 }
 
@@ -986,7 +992,14 @@ main.addEventListener('click', event => {
     go(destination || 'practice');
   } else if (button.dataset.replay) {
     const round = rounds.find(item => item.id === button.dataset.replay);
-    if (round) startRound(round.settings, round.mode, round.presetName);
+    if (round && settingsError(round.settings)) {
+      config.settings = structuredClone(round.settings);
+      config.mode = round.mode;
+      changeSettings();
+      go('practice');
+    } else if (round) {
+      startRound(round.settings, round.mode, round.presetName);
+    }
   } else if (button.dataset.filterMode) {
     filters.mode = button.dataset.filterMode;
     filters.heatOp = '';

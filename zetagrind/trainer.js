@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
     add: { enabled: true, left: [2, 100], right: [2, 100] },
     sub: { enabled: true, reverse: true, left: [4, 200], right: [2, 100] },
     mul: { enabled: true, left: [2, 12], right: [2, 100] },
-    div: { enabled: true, reverse: true, left: [2, 12], right: [2, 100] }
+    div: { enabled: true, reverse: true, left: [2, 100], right: [2, 12] }
   }
 };
 
@@ -42,7 +42,24 @@ export function operationBounds(settings, op) {
   const bounds = settings.operations[op];
   const source = reverseSource(op);
   if (!source || !bounds.reverse) return bounds;
-  return { ...settings.operations[source], reverse: true };
+  const { left, right } = settings.operations[source];
+  return op === 'div' ? { left: right, right: left, reverse: true } : { left, right, reverse: true };
+}
+
+export function recordedRoundSettings(round) {
+  const { settings } = round;
+  const division = settings.operations.div;
+  if (round.divisionUsesFirstFactor || !division.enabled || !division.reverse) return settings;
+
+  // Earlier rounds used the second multiplication factor as the divisor.
+  const { left, right } = settings.operations.mul;
+  return {
+    ...settings,
+    operations: {
+      ...settings.operations,
+      div: { enabled: true, reverse: false, left, right: [Math.max(1, right[0]), right[1]] }
+    }
+  };
 }
 
 export function displayedBounds(op, { left, right, reverse }) {
@@ -96,7 +113,7 @@ export function settingsError(settings) {
       if (range[0] > range[1]) return `${label} needs each minimum to be at most its maximum.`;
     }
     if (op === 'div' && reverse && right[1] === 0) {
-      return 'Reverse division needs at least one nonzero second factor in the multiplication range.';
+      return 'Reverse division needs at least one nonzero first factor in the multiplication range.';
     }
     if (op === 'sub' && !reverse && left[1] < right[0]) {
       return 'Subtraction needs ranges that allow at least one nonnegative answer.';
