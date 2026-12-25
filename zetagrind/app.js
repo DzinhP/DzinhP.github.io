@@ -1,7 +1,7 @@
 import {
   OPERATIONS, OP_IDS, DEFAULT_SETTINGS, BAND_NAMES, activeOps, settingsError, presetKey,
   createRoundGenerator, historicalAttempts, roundPace, stats, evidence, patternKey, factLabel,
-  problemFromRanges, isOldDefault, operationBounds, reverseSource, performanceMetrics
+  problemFromRanges, isOldDefault, operationBounds, displayedBounds, reverseSource, performanceMetrics
 } from './trainer.js';
 import { loadRounds, saveRound, loadSettings, saveSettings } from './storage.js';
 
@@ -134,6 +134,33 @@ function rangeInputs(op, side, label, values, enabled) {
   </div>`;
 }
 
+const rangeNumber = new Intl.NumberFormat();
+
+function rangeText(bounds) {
+  const labels = bounds.map(value => rangeNumber.format(value));
+  return labels[0] === labels[1] ? labels[0] : labels.join('–');
+}
+
+function displayedRangeText(settings, op) {
+  const operation = OPERATIONS[op];
+  const bounds = displayedBounds(op, operationBounds(settings, op));
+  const leftLabel = op === 'div' ? 'Dividend' : operation.left;
+  const parts = [`${leftLabel} ${rangeText(bounds.left)}`, `${operation.right} ${rangeText(bounds.right)}`];
+  if (bounds.answer) parts.push(`${op === 'div' ? 'Quotient' : 'Answer'} ${rangeText(bounds.answer)}`);
+  return parts.join(' · ');
+}
+
+function roundRanges(settings) {
+  return `<details class="panel round-ranges">
+    <summary>Ranges used for this round</summary>
+    <dl>
+      ${activeOps(settings).map(op => `
+        <div><dt>${OPERATIONS[op].label}</dt><dd>${displayedRangeText(settings, op)}</dd></div>
+      `).join('')}
+    </dl>
+  </details>`;
+}
+
 function operationsMarkup() {
   return OP_IDS.map(op => {
     const { label, symbol, left, right } = OPERATIONS[op];
@@ -143,10 +170,13 @@ function operationsMarkup() {
     const usedAsSource = OP_IDS.some(id => reverseSource(id) === op &&
       config.settings.operations[id].enabled && config.settings.operations[id].reverse);
     const rangeEnabled = bounds.enabled || usedAsSource;
-    const reverseControl = reverseOp ? `<label class="reverse-control ${bounds.reverse ? 'linked' : ''}">
-      <input type="checkbox" data-reverse="${op}" ${bounds.reverse ? 'checked' : ''} ${bounds.enabled ? '' : 'disabled'}>
-      <span>${source} problems in reverse</span>
-    </label>` : '';
+    const reverseControl = reverseOp ? `<div class="reverse-setting">
+      <label class="reverse-control">
+        <input type="checkbox" data-reverse="${op}" ${bounds.reverse ? 'checked' : ''} ${bounds.enabled ? '' : 'disabled'}>
+        <span>${source} problems in reverse</span>
+      </label>
+      ${bounds.enabled && (bounds.reverse || op === 'div') ? `<p class="range-meaning" data-displayed-range="${op}"></p>` : ''}
+    </div>` : '';
     return `<div class="operation-row ${rangeEnabled ? '' : 'inactive'}">
       <label class="operation-toggle">
         <input type="checkbox" data-operation="${op}" ${bounds.enabled ? 'checked' : ''}>
@@ -233,7 +263,7 @@ function renderPractice() {
           <div class="operation-block">
             <div class="operation-heading"><h3>Operations</h3><span>Operand ranges</span></div>
             <div class="operation-rows">${operationsMarkup()}</div>
-            <p class="range-note">Reversed problems use the addition or multiplication ranges above. Uncheck a reverse option to set its own ranges.</p>
+            <p class="range-note">Normal and Adaptive use the same ranges. In reverse problems, the sum or product becomes the first number you see.</p>
             <p class="form-error" id="settings-error" role="status" hidden></p>
           </div>
         </section>
@@ -269,6 +299,10 @@ function refreshSettings() {
   document.querySelector('#preview-time').textContent = Number.isInteger(duration) && duration > 0 ? clock(duration) : '—';
   const operations = activeOps(config.settings);
   document.querySelector('#preview-ops').textContent = operations.length;
+  for (const hint of document.querySelectorAll('[data-displayed-range]')) {
+    hint.hidden = Boolean(error);
+    hint.textContent = error ? '' : displayedRangeText(config.settings, hint.dataset.displayedRange);
+  }
   const op = operations.includes('mul') ? 'mul' : operations[0];
   const demo = document.querySelector('#demo-problem');
   let display = '—';
@@ -343,6 +377,7 @@ function renderSession() {
         <button class="button skip-button" type="button" id="skip">Skip <kbd>Esc</kbd></button>
       </div>
     </div>
+    ${roundRanges(settings)}
     <dialog id="end-dialog" aria-labelledby="end-title">
       <h2 id="end-title">End this round?</h2>
       <p>Unfinished rounds are discarded.</p>
@@ -573,6 +608,7 @@ function renderResult(round) {
       </section>
     </div>` : ''}
     ${exerciseInsight(round, matching)}
+    ${roundRanges(round.settings)}
     <section class="panel analytics-panel" id="attempt-review">${attemptReview(round)}</section>
     <a href="#practice" class="text-link back-link"><span aria-hidden="true">←</span> Change round settings</a>`;
 }

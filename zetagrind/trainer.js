@@ -45,6 +45,34 @@ export function operationBounds(settings, op) {
   return { ...settings.operations[source], reverse: true };
 }
 
+export function displayedBounds(op, { left, right, reverse }) {
+  const [firstMin, firstMax] = left;
+  const [secondMin, secondMax] = right;
+  if (op === 'div') {
+    const divisorMin = Math.max(1, secondMin);
+    return {
+      left: [firstMin * divisorMin, firstMax * secondMax],
+      right: [divisorMin, secondMax],
+      answer: left
+    };
+  }
+  if (op === 'sub' && reverse) {
+    return {
+      left: [firstMin + secondMin, firstMax + secondMax],
+      right,
+      answer: left
+    };
+  }
+  if (op === 'sub') {
+    return {
+      left: [Math.max(firstMin, secondMin), firstMax],
+      right: [secondMin, Math.min(firstMax, secondMax)],
+      answer: [Math.max(0, firstMin - secondMax), firstMax - secondMin]
+    };
+  }
+  return { left, right };
+}
+
 export function inBounds(op, bounds, item) {
   const first = op === 'sub' && bounds.reverse ? item.answer : item.a;
   const { left, right } = bounds;

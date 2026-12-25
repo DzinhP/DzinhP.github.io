@@ -347,8 +347,9 @@ dialog input { width: 100%; min-height: 40px; border: 1px solid #b5c5b8; backgro
 
 .weak-facts { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line); }
 
-.reverse-control { grid-column: 2 / span 2; display: flex; align-items: center; gap: 6px; padding: 0 0 2px; color: var(--muted); font-size: 11px; line-height: 1.35; }
-.reverse-control.linked { padding-block: 4px; min-height: 31px; }
+.reverse-setting { grid-column: 2 / span 2; }
+.reverse-control { display: flex; align-items: center; gap: 6px; padding: 0 0 2px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.range-meaning { padding-left: 20px; color: var(--muted); font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .reverse-control input { margin: 0; accent-color: #35614b; flex: none; width: 14px; height: 14px; }
 
 .adaptive-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
@@ -383,6 +384,14 @@ dialog input { width: 100%; min-height: 40px; border: 1px solid #b5c5b8; backgro
   .practice-layout:has(.adaptive-practice-help) { grid-template-areas: "modes" "preview" "setup" "history" "adaptive-help"; }
   .adaptive-practice-help { grid-area: adaptive-help; }
 }
+
+.round-ranges { padding: 12px 18px; margin: 0 0 15px; color: var(--muted); font-size: 13px; }
+.session-page .round-ranges { margin-top: 12px; }
+.round-ranges summary { color: var(--green); font-weight: 680; cursor: pointer; }
+.round-ranges dl { margin: 5px 0 0; }
+.round-ranges dl > div { display: grid; grid-template-columns: minmax(95px, 130px) 1fr; gap: 6px; padding-top: 6px; }
+.round-ranges dt { font-weight: 650; color: var(--ink); }
+.round-ranges dd { margin: 0; font-variant-numeric: tabular-nums; }
 
 .site-return { display: flex; align-items: center; gap: 7px; width: fit-content; margin: 24px 13px 0; color: #c4d2c8; font-size: 12px; font-weight: 580; }
 .site-return:hover { color: #d9ed9d; text-decoration: underline; text-underline-offset: 3px; }
