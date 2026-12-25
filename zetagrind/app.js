@@ -2,7 +2,7 @@ import {
   OPERATIONS, OP_IDS, DEFAULT_SETTINGS, BAND_NAMES, activeOps, settingsError, presetKey,
   createRoundGenerator, historicalAttempts, roundPace, stats, evidence, patternKey, factLabel,
   problemFromRanges, isOldDefault, operationBounds, recordedRoundSettings, displayedBounds, reverseSource, performanceMetrics
-} from './trainer.js';
+} from './trainer.js?v=bbacd26';
 import { loadRounds, saveRound, loadSettings, saveSettings } from './storage.js';
 
 const main = document.querySelector('#main');
