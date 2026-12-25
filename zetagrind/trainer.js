@@ -43,23 +43,26 @@ export function operationBounds(settings, op) {
   const source = reverseSource(op);
   if (!source || !bounds.reverse) return bounds;
   const { left, right } = settings.operations[source];
-  return op === 'div' ? { left: right, right: left, reverse: true } : { left, right, reverse: true };
+  if (bounds.reverseWithSecondAddend) return { left, right, reverse: true };
+  return { left: right, right: left, reverse: true };
 }
 
 export function recordedRoundSettings(round) {
   const { settings } = round;
-  const division = settings.operations.div;
-  if (round.divisionUsesFirstFactor || !division.enabled || !division.reverse) return settings;
+  const { sub, div, mul } = settings.operations;
+  const previousSubtraction = sub.enabled && sub.reverse && !round.subtractionUsesFirstAddend;
+  const previousDivision = div.enabled && div.reverse && !round.divisionUsesFirstFactor;
+  if (!previousSubtraction && !previousDivision) return settings;
 
-  // Earlier rounds used the second multiplication factor as the divisor.
-  const { left, right } = settings.operations.mul;
-  return {
-    ...settings,
-    operations: {
-      ...settings.operations,
-      div: { enabled: true, reverse: false, left, right: [Math.max(1, right[0]), right[1]] }
-    }
-  };
+  const operations = { ...settings.operations };
+  // Keep the effective ranges of rounds played before each reverse rule was corrected.
+  if (previousSubtraction) operations.sub = { ...sub, reverseWithSecondAddend: true };
+  if (previousDivision) {
+    operations.div = {
+      enabled: true, reverse: false, left: mul.left, right: [Math.max(1, mul.right[0]), mul.right[1]]
+    };
+  }
+  return { ...settings, operations };
 }
 
 export function displayedBounds(op, { left, right, reverse }) {

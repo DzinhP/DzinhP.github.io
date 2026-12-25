@@ -176,7 +176,9 @@ function operationsMarkup() {
         <span>${source} problems in reverse</span>
       </label>
       ${bounds.enabled && (bounds.reverse || op === 'div') ? `<p class="range-meaning" data-displayed-range="${op}"></p>` : ''}
-      ${bounds.enabled && bounds.reverse && op === 'div' ? '<p class="range-meaning">The first factor is the divisor. The second factor is the answer.</p>' : ''}
+      ${bounds.enabled && bounds.reverse ? `<p class="range-meaning">${op === 'div'
+        ? 'The first factor is the divisor. The second factor is the answer.'
+        : 'The first addend is subtracted. The second addend is the answer.'}</p>` : ''}
     </div>` : '';
     return `<div class="operation-row ${rangeEnabled ? '' : 'inactive'}">
       <label class="operation-toggle">
@@ -443,7 +445,8 @@ async function finishRound() {
   stopSession();
   const round = {
     id: crypto.randomUUID(), startedAt, endedAt: startedAt + settings.duration * 1000,
-    settings, mode, presetName, attempts, divisionUsesFirstFactor: true, stages: generator.stages, focus: generator.focus
+    settings, mode, presetName, attempts, subtractionUsesFirstAddend: true, divisionUsesFirstFactor: true,
+    stages: generator.stages, focus: generator.focus
   };
   if (mode === 'adaptive') {
     const next = createRoundGenerator(settings, mode, [...rounds, round]);
