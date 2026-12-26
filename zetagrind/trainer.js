@@ -421,16 +421,162 @@ export function adaptiveStage(op, available, history) {
   };
 }
 
+const CHALLENGE_PRIOR_MS = {
+  add: [1150, 1700, 2400, 3500],
+  sub: [1250, 1850, 2700, 3900],
+  mul: [1100, 2000, 4000, 7800],
+  div: [1250, 2250, 4250, 8000]
+};
+
+function challengeFact(item) {
+  if (item.fact) return item.fact;
+  if (item.op === 'add') return `add:${Math.min(item.a, item.b)}:${Math.max(item.a, item.b)}`;
+  return item.key;
+}
+
+function challengeShape(item) {
+  const digits = [String(item.a).length, String(item.b).length];
+  if (item.op === 'add' || item.op === 'mul') digits.sort();
+  return `${item.op}:${item.pattern}:${item.band}:${digits.join('x')}`;
+}
+
+function challengePrior(item) {
+  const base = CHALLENGE_PRIOR_MS[item.op][item.band];
+  const shortcut = (item.op === 'mul' || item.op === 'div') && (item.a === 100 || item.b === 100);
+  return shortcut ? base * 0.45 : base;
+}
+
+function addChallengeObservation(bucket, key, item, weight, nominal) {
+  let record = bucket.get(key);
+  if (!record) {
+    record = { count: 0, solved: 0, skipped: 0, solveRatio: 0, skipMs: 0 };
+    bucket.set(key, record);
+  }
+  const ms = Math.max(125, Math.min(item.ms, Math.max(8000, nominal * 5)));
+  record.count += 1;
+  if (item.outcome === 'solved') {
+    record.solved += weight;
+    record.solveRatio += weight * ms / nominal;
+  } else {
+    record.skipped += weight;
+    record.skipMs += weight * ms;
+  }
+}
+
+function blendChallengeEstimate(prior, data, strength, nominal) {
+  if (!data) return prior;
+  return {
+    chance: (prior.chance * strength + data.solved) / (strength + data.solved + data.skipped),
+    solveMs: (prior.solveMs * strength + data.solveRatio * nominal) / (strength + data.solved),
+    skipMs: (prior.skipMs * strength + data.skipMs) / (strength + data.skipped)
+  };
+}
+
+function predictedChallengePace({ chance, solveMs, skipMs }, remainingMs = Infinity) {
+  // A correct answer scores one point. Skipping only spends time.
+  const time = Math.max(1, remainingMs);
+  const expectedPoints = chance * Math.min(1, time / solveMs);
+  const expectedTime = chance * Math.min(time, solveMs) + (1 - chance) * Math.min(time, skipMs);
+  return expectedPoints * 60000 / expectedTime;
+}
+
+function createChallengeGenerator(settings, operations, sources, rounds, random) {
+  const operationData = new Map();
+  const shapeData = new Map();
+  const factData = new Map();
+  const eligibleHistory = new Map(operations.map(op => [op, new Map()]));
+  const boundsByOp = new Map(operations.map(op => [op, operationBounds(settings, op)]));
+  const history = [...rounds].sort((first, second) => first.endedAt - second.endedAt);
+
+  // Let every round contribute, while recent play has more influence.
+  for (const [index, round] of history.entries()) {
+    const weight = 0.2 + 0.8 * 2 ** (-(history.length - 1 - index) / 32);
+    for (const item of round.attempts) {
+      if (!CHALLENGE_PRIOR_MS[item.op] || !Number.isFinite(item.ms) ||
+          (item.outcome !== 'solved' && item.outcome !== 'skip')) continue;
+      const nominal = challengePrior(item);
+      const fact = challengeFact(item);
+      addChallengeObservation(operationData, item.op, item, weight, nominal);
+      addChallengeObservation(shapeData, challengeShape(item), item, weight, nominal);
+      addChallengeObservation(factData, fact, item, weight, nominal);
+      const eligible = eligibleHistory.get(item.op);
+      if (eligible) {
+        const bounds = boundsByOp.get(item.op);
+        if (inBounds(item.op, bounds, item)) {
+          eligible.set(item.key, item);
+        } else if (item.op === 'add' || item.op === 'mul') {
+          const swapped = problem(item.op, item.b, item.a);
+          if (inBounds(item.op, bounds, swapped)) eligible.set(swapped.key, swapped);
+        }
+      }
+    }
+  }
+
+  const candidates = new Map();
+  for (const op of operations) {
+    const pool = samplePool(sources.get(op), op, boundsByOp.get(op), eligibleHistory.get(op).values());
+    for (const item of pool) {
+      const fact = challengeFact(item);
+      if (candidates.has(fact)) continue;
+      const nominal = challengePrior(item);
+      const shape = shapeData.get(challengeShape(item));
+      const exact = factData.get(fact);
+      let estimate = { chance: 0.96, solveMs: nominal, skipMs: Math.min(2200, nominal) };
+      estimate = blendChallengeEstimate(estimate, operationData.get(op), 12, nominal);
+      estimate = blendChallengeEstimate(estimate, shape, 7, nominal);
+      estimate = blendChallengeEstimate(estimate, exact, 4, nominal);
+      candidates.set(fact, {
+        item, estimate, pace: predictedChallengePace(estimate), tie: random(),
+        exactCount: exact?.count || 0, similarCount: shape?.count || 0
+      });
+    }
+  }
+
+  const ranked = [...candidates.values()].sort((first, second) =>
+    first.pace - second.pace || first.tie - second.tie);
+  const longestEstimate = ranked.reduce((max, entry) =>
+    Math.max(max, entry.estimate.solveMs, entry.estimate.skipMs), 0);
+  let available = [];
+
+  function next(remainingMs = Infinity) {
+    // Avoid handing out the same fact repeatedly while there are alternatives.
+    if (!available.length) available = [...ranked];
+    let choice = 0;
+    if (remainingMs < longestEstimate) {
+      let lowest = Infinity;
+      for (const [index, entry] of available.entries()) {
+        const pace = predictedChallengePace(entry.estimate, remainingMs);
+        if (pace < lowest) {
+          choice = index;
+          lowest = pace;
+        }
+      }
+    }
+    const [entry] = available.splice(choice, 1);
+    return {
+      ...entry.item, selection: 'challenge',
+      prediction: {
+        pace: predictedChallengePace(entry.estimate, remainingMs),
+        exactCount: entry.exactCount, similarCount: entry.similarCount
+      }
+    };
+  }
+
+  return { next, stages: {}, focus: [] };
+}
+
 export function createRoundGenerator(settings, mode, rounds = [], random = Math.random) {
   const operations = activeOps(settings);
   const sources = new Map(operations.map(op => [op, sampler(op, operationBounds(settings, op))]));
+  if (mode === 'challenge') return createChallengeGenerator(settings, operations, sources, rounds, random);
+
   const plans = {};
   const focus = new Map();
   const recentKeys = [];
   const operationQueue = [];
 
   if (mode === 'adaptive') {
-    const history = group(historicalAttempts(rounds), item => item.op);
+    const history = group(historicalAttempts(rounds.filter(round => round.mode !== 'challenge')), item => item.op);
     for (const op of operations) {
       const bounds = operationBounds(settings, op);
       const recent = (history.get(op) || []).filter(item => inBounds(op, bounds, item));

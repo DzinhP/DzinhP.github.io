@@ -2,12 +2,17 @@ import {
   OPERATIONS, OP_IDS, DEFAULT_SETTINGS, BAND_NAMES, activeOps, settingsError, presetKey,
   createRoundGenerator, historicalAttempts, roundPace, stats, evidence, patternKey, factLabel,
   problemFromRanges, isOldDefault, operationBounds, recordedRoundSettings, displayedBounds, reverseSource, performanceMetrics
-} from './trainer.js?v=bbacd26';
+} from './trainer.js?v=challenge-1';
 import { loadRounds, saveRound, loadSettings, saveSettings } from './storage.js';
 
 const main = document.querySelector('#main');
 const notice = document.querySelector('#notice');
 const durationOptions = [[30, '30 sec'], [60, '1 min'], [120, '2 min'], [300, '5 min']];
+const modes = {
+  normal: { label: 'Normal', description: 'A steady mix to benchmark your pace.' },
+  adaptive: { label: 'Adaptive', description: 'Targets weak spots and raises difficulty.' },
+  challenge: { label: 'Challenge', description: 'Picks problems that can drive your score down.' }
+};
 const config = { settings: structuredClone(DEFAULT_SETTINGS), mode: 'normal', presets: [], presetId: '' };
 const filters = { mode: 'normal', preset: '', heatOp: '', row: 0, column: 0, cell: '', metric: 'pace' };
 const review = { id: '', sort: 'order', limit: 30 };
@@ -55,7 +60,7 @@ function scorePace(pace) {
 }
 
 function modeName(mode) {
-  return mode === 'adaptive' ? 'Adaptive' : 'Normal';
+  return modes[mode]?.label || modes.normal.label;
 }
 
 function dateLabel(timestamp, options = { month: 'short', day: 'numeric' }) {
@@ -235,8 +240,7 @@ function renderPractice() {
         <section class="mode-section" aria-labelledby="mode-title">
           <h2 id="mode-title">Training mode</h2>
           <div class="mode-options">
-            ${modeCard('normal', 'Normal', 'A steady mix to benchmark your pace.')}
-            ${modeCard('adaptive', 'Adaptive', 'Finds weak spots and raises the difficulty.')}
+            ${Object.entries(modes).map(([mode, { label, description }]) => modeCard(mode, label, description)).join('')}
           </div>
         </section>
         <section class="panel setup-panel" aria-labelledby="settings-title">
@@ -266,7 +270,7 @@ function renderPractice() {
           <div class="operation-block">
             <div class="operation-heading"><h3>Operations</h3><span>Operand ranges</span></div>
             <div class="operation-rows">${operationsMarkup()}</div>
-            <p class="range-note">Normal and Adaptive use the same ranges. In reverse problems, the sum or product becomes the first number you see.</p>
+            <p class="range-note">All modes respect your configured ranges. In reverse problems, the sum or product becomes the first number you see.</p>
             <p class="form-error" id="settings-error" role="status" hidden></p>
           </div>
         </section>
@@ -274,7 +278,8 @@ function renderPractice() {
       <div class="practice-sidebar">
         ${roundPreview()}
         ${practiceHistory()}
-        ${config.mode === 'adaptive' ? `<section class="panel history-preview adaptive-practice-help">${adaptiveHelp()}</section>` : ''}
+        ${config.mode === 'adaptive' ? `<section class="panel history-preview mode-help">${adaptiveHelp()}</section>` : ''}
+        ${config.mode === 'challenge' ? challengeHelp() : ''}
       </div>
     </div>
     <dialog id="preset-dialog" aria-labelledby="preset-title">
@@ -344,7 +349,7 @@ function startRound(settings, mode, presetName) {
   const generator = createRoundGenerator(snapshot, mode, rounds);
   session = {
     settings: snapshot, mode, presetName, generator, attempts: [],
-    problem: generator.next(), edits: 0, previous: '', startedAt: Date.now(), route: location.hash
+    problem: generator.next(snapshot.duration * 1000), edits: 0, previous: '', startedAt: Date.now(), route: location.hash
   };
   render();
   const started = performance.now();
@@ -427,7 +432,7 @@ function recordAttempt(outcome, now = performance.now()) {
   session.attempts.push({
     ...session.problem, outcome, ms: Math.round(now - session.problemStart), edits: session.edits
   });
-  session.problem = session.generator.next();
+  session.problem = session.generator.next(session.deadline - now);
   session.edits = 0;
   session.previous = '';
   showProblem();
@@ -500,6 +505,16 @@ function citedEvidence(item) {
   return `${item.skips} skips in ${item.attempts} attempts`;
 }
 
+function challengeHelp() {
+  return `<section class="panel history-preview mode-help">
+    <h2>How Challenge picks</h2>
+    <p class="muted">It uses solve times and skips from all your saved rounds to pick the problems with the lowest predicted scoring pace. The mix can favor any enabled operation and stays within your ranges.</p>
+    <p class="muted">${rounds.length
+      ? `Learning from ${rounds.length} saved ${rounds.length === 1 ? 'round' : 'rounds'} on this site.`
+      : 'Your first Challenge round uses starting estimates until you have saved results.'}</p>
+  </section>`;
+}
+
 function adaptiveHelp() {
   return `<details class="adaptive-help">
     <summary>How difficulty changes</summary>
@@ -544,6 +559,7 @@ function attemptReview(round) {
     .sort((a, b) => b.item.ms - a.item.ms);
   if (review.sort === 'skip') matching = attempts.filter(({ item }) => item.outcome === 'skip');
   const adaptive = round.mode === 'adaptive';
+  const challenge = round.mode === 'challenge';
   const selectionNames = { focus: 'Weak spot', probe: 'Harder trial', mixed: 'Mixed', standard: 'Current band' };
   return `<div class="section-heading">
     <h2>Question review</h2>
@@ -554,13 +570,16 @@ function attemptReview(round) {
       </select>
     </label>
   </div>
+  ${challenge ? '<p class="muted">Model pace estimates the correct answers per minute for each problem. Counts show exact matches and attempts on similar questions.</p>' : ''}
   ${matching.length ? `<div class="table-scroll"><table class="data-table attempt-table">
     <thead><tr><th scope="col">#</th><th scope="col">Problem and answer</th><th scope="col">Time</th><th scope="col">Outcome</th>
-      <th scope="col">${adaptive ? 'Practice type' : 'Pattern'}</th><th scope="col">Edits</th></tr></thead>
+      <th scope="col">${challenge ? 'Model pace' : adaptive ? 'Practice type' : 'Pattern'}</th><th scope="col">Edits</th></tr></thead>
     <tbody>${matching.slice(0, review.limit).map(({ item, index }) => `<tr>
       <td>${index + 1}</td><th scope="row">${item.left} ${OPERATIONS[item.op].symbol} ${item.right} = ${item.answer}</th>
       <td>${timing(item.ms)}</td><td>${item.outcome === 'solved' ? 'Solved' : 'Skipped'}</td>
-      <td>${adaptive ? selectionNames[item.selection] || 'Mixed' : item.pattern}</td><td>${item.edits || 0}</td>
+      <td>${challenge && item.prediction
+        ? `${scorePace(item.prediction.pace)}/min <small>${item.prediction.exactCount} exact · ${item.prediction.similarCount} in group</small>`
+        : adaptive ? selectionNames[item.selection] || 'Mixed' : item.pattern}</td><td>${item.edits || 0}</td>
     </tr>`).join('')}</tbody>
   </table></div>
   ${matching.length > review.limit ? `<button type="button" id="more-attempts" class="button subtle-button">Show more (${matching.length - review.limit} left)</button>` : ''}
@@ -581,13 +600,14 @@ function renderResult(round) {
   const record = performanceMetrics([round]);
   const fromSession = sessionRounds.has(round.id);
   const adaptive = round.mode === 'adaptive';
+  const benchmark = round.mode === 'normal';
   const focus = round.nextFocus || round.focus || [];
   const matching = rounds.filter(item => item.mode === round.mode && item.endedAt <= round.endedAt &&
     roundPresetKey(item) === roundPresetKey(round)).sort((a, b) => a.endedAt - b.endedAt);
   const best = matching.length ? Math.max(...matching.map(roundPace)) : 0;
   const previous = matching.filter(item => item.id !== round.id).at(-1);
   const change = previous ? roundPace(round) - roundPace(previous) : null;
-  const paceDetail = adaptive || change === null ? '' : Math.abs(change) < 0.05
+  const paceDetail = !benchmark || change === null ? '' : Math.abs(change) < 0.05
     ? 'Same pace as previous round' : `${change > 0 ? '+' : '−'}${scorePace(Math.abs(change))}/min vs. previous round`;
   main.innerHTML = `
     <header class="page-heading heading-actions">
@@ -597,7 +617,7 @@ function renderResult(round) {
         <button class="button primary-button" type="button" data-replay="${round.id}">Play again <span aria-hidden="true">→</span></button></div>
     </header>
     <section class="metric-grid result-metrics" aria-label="Round metrics">
-      ${metric('Solved', record.solved, !adaptive && matching.length >= 2 ? `Preset best · ${scorePace(best)}/min` : '')}
+      ${metric('Solved', record.solved, benchmark && matching.length >= 2 ? `Preset best · ${scorePace(best)}/min` : '')}
       ${metric('Correct per minute', scorePace(roundPace(round)), paceDetail)}
       ${metric('Median solve time', timing(record.median), record.tail === null ? '' : `90th percentile · ${timing(record.tail)}`)}
       ${metric('Skips', record.skips)}
@@ -680,8 +700,10 @@ function trendChart(selected) {
     <p class="muted">${filters.metric === 'tail'
       ? 'The time within which 90% of correct answers landed. Shown for rounds with at least 10 solves.'
       : filters.mode === 'adaptive'
-      ? 'Compare these trends alongside the starting difficulty and practice mix.'
-      : 'Last 12 rounds with matching duration, operations, and ranges.'}</p>
+        ? 'Compare these trends alongside the starting difficulty and practice mix.'
+        : filters.mode === 'challenge'
+          ? 'Matching duration and ranges. The question mix changes as the model learns from your rounds.'
+          : 'Last 12 rounds with matching duration, operations, and ranges.'}</p>
     ${chart}
   </section>`;
 }
@@ -717,6 +739,7 @@ function comparePeriods(selected) {
     <div class="section-heading"><h2>Recent vs. previous</h2></div>
     ${size ? `<p class="muted">Last ${size} versus preceding ${size} matching ${size === 1 ? 'round' : 'rounds'}.
       ${adaptive ? 'Only rounds that started in the same difficulty bands are compared.' : ''}
+      ${latest.mode === 'challenge' ? 'Changes reflect both your performance and the problems selected.' : ''}
       ${recent.attempts} recent attempts · ${prior.attempts} previous attempts.</p>
       <div class="table-scroll"><table class="data-table comparison-table">
         <thead><tr><th scope="col">Metric</th><th scope="col">Recent</th><th scope="col">Previous</th><th scope="col">Change</th></tr></thead>
@@ -884,7 +907,7 @@ function renderAnalytics() {
   </header>
   <div class="analytics-filters">
     <div class="segmented" aria-label="Filter by training mode">
-      ${['normal', 'adaptive'].map(mode =>
+      ${Object.keys(modes).map(mode =>
         `<button type="button" data-filter-mode="${mode}" aria-pressed="${filters.mode === mode}">${modeName(mode)}</button>`
       ).join('')}
     </div>
@@ -1153,5 +1176,7 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
 });
 
-if (rounds.length && !rounds.some(round => round.mode === 'normal')) filters.mode = 'adaptive';
+if (rounds.length && !rounds.some(round => round.mode === 'normal')) {
+  filters.mode = rounds.reduce((latest, round) => round.endedAt > latest.endedAt ? round : latest).mode;
+}
 render();
